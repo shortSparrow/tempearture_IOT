@@ -1,0 +1,48 @@
+# PlatformIO
+.pio/
+.pioenvs/
+.piolibdeps/
+.clangd/
+compile_commands.json
+
+# ESP-IDF / CMake
+build/
+sdkconfig
+sdkconfig.old
+sdkconfig.ci
+dependencies.lock
+managed_components/
+
+# IDE (CLion / JetBrains / VS Code)
+.idea/
+cmake-build-*/
+.vscode/
+*.code-workspace
+
+# C / C++ compiled artifacts
+*.o
+*.obj
+*.a
+*.lib
+*.elf
+*.bin
+*.map
+*.d
+*.su
+
+# Python (PlatformIO / ESP-IDF tools)
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS & Logs
+.DS_Store
+Thumbs.db
+desktop.ini
+*.log
+
+# Secrets / Local configuration (якщо винесеш паролі Wi-Fi в окремий header)
+include/secrets.h
+src/secrets.h
+.env
