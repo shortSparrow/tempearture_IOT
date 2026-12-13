@@ -58,33 +58,28 @@ namespace ui {
         }
     }
 
-    void Display::draw_header() {
-        /**
-         * Верхня жовта зона екрана (Y = 0..15)
-         *
-         * handle_ — дескриптор дисплея
-         * 16 — координата X (відступ зліва у пікселях)
-         * 2  — координата Y (відступ зверху у пікселях)
-         * "SHT30 MONITOR" — вказівник на C-рядок (кінчається '\0')
-         * 12 — висота символу в пікселях (шрифт 6x12)
-         * 1  — режим (1 = білі букви, 0 = інверсія)
-         */
-        ssd1306_draw_string(handle_, 16, 2, reinterpret_cast<const uint8_t*>("SHT30 MONITOR"), 12, 1);
-    }
 
-    void Display::render_telemetry(const drivers::Sht30Reading& data) {
+    void Display::render_telemetry(const render_data& data) {
         if (handle_ == nullptr || !enabled_) return;
 
+        char line_bat[12];
         char line_temp[24];
         char line_hum[24];
 
-        std::snprintf(line_temp, sizeof(line_temp), "Temp: %.1f C", data.temperature_c);
-        std::snprintf(line_hum,  sizeof(line_hum),  "Hum : %.1f %%", data.humidity_pct);
+        std::snprintf(line_bat,  sizeof(line_bat),  "BAT:%d%%", data.battery_charge);
+        std::snprintf(line_temp, sizeof(line_temp), "Temp: %.1f C", data.temperature);
+        std::snprintf(line_hum,  sizeof(line_hum),  "Hum : %.1f %%", data.humidity);
 
         ssd1306_clear_screen(handle_, 0x00);
-        draw_header();
-        ssd1306_draw_string(handle_, 10, 22, reinterpret_cast<const uint8_t*>(line_temp), 16, 1);
-        ssd1306_draw_string(handle_, 10, 44, reinterpret_cast<const uint8_t*>(line_hum),  16, 1);
+
+        // Верхня жовта смуга (Y = 0..15): іконка Wi-Fi зліва + заряд справа
+        draw_signal_icon(data.wifi_connected, 2, 2);
+        ssd1306_draw_string(handle_, 76, 2, reinterpret_cast<const uint8_t*>(line_bat), 12, 1);
+
+        // Основна синя зона (Y = 16..63): два великі рядки по 16 px
+        ssd1306_draw_string(handle_, 10, 20, reinterpret_cast<const uint8_t*>(line_temp), 16, 1);
+        ssd1306_draw_string(handle_, 10, 42, reinterpret_cast<const uint8_t*>(line_hum),  16, 1);
+
         ssd1306_refresh_gram(handle_);
     }
 
@@ -92,9 +87,50 @@ namespace ui {
         if (handle_ == nullptr || !enabled_) return;
 
         ssd1306_clear_screen(handle_, 0x00);
-        draw_header();
         ssd1306_draw_string(handle_, 10, 26, reinterpret_cast<const uint8_t*>(message), 16, 1);
         ssd1306_refresh_gram(handle_);
+    }
+
+    void Display::draw_signal_icon(bool connected, uint8_t x, uint8_t y) {
+        // Розмір 16x12 пікселів (ідеально для верхньої жовтої зони Y = 0..15)
+        static constexpr const char* ICON_CONNECTED[12] = {
+            "#######.........",
+            ".#...#........##",
+            "..#.#.........##",
+            "...#.......##.##",
+            "...#.......##.##",
+            "...#....##.##.##",
+            "...#....##.##.##",
+            "...#.##.##.##.##",
+            "...#.##.##.##.##",
+            "...#.##.##.##.##",
+            "...#.##.##.##.##",
+            "...#.##.##.##.##"
+        };
+
+        static constexpr const char* ICON_DISCONNECTED[12] = {
+            "#######.........",
+            ".#...#..........",
+            "..#.#...........",
+            "...#............",
+            "...#............",
+            "...#....##...##.",
+            "...#.....##.##..",
+            "...#......###...",
+            "...#.....##.##..",
+            "...#....##...##.",
+            "...#............",
+            "...#............"
+        };
+
+        const auto& icon = connected ? ICON_CONNECTED : ICON_DISCONNECTED;
+
+        for (uint8_t row = 0; row < 12; ++row) {
+            for (uint8_t col = 0; col < 16; ++col) {
+                const uint8_t color = (icon[row][col] == '#') ? 1 : 0;
+                ssd1306_fill_point(handle_, x + col, y + row, color);
+            }
+        }
     }
 
 }

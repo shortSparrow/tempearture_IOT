@@ -25,6 +25,7 @@
 #include "nvs_flash.h"
 
 #include "secrets.h"
+#include "drivers/battery/battery.h"
 
 #include "drivers/bus/i2c_bus.h"
 #include "drivers/input/button.h"
@@ -33,6 +34,7 @@
 #include "drivers/network/telemetry_client/telemetry_client.h"
 #include "drivers/network/wifi_manager/wifi_manager.h"
 
+#include "esp_timer.h"
 
 namespace {
     constexpr const char* TAG = "MAIN";
@@ -77,7 +79,7 @@ namespace {
          * не знає який резистор ми захочемо виключити (це в тому числі робить rtc_gpio_init(PIN_BUTTON)).
          *
          * Ми вмикаємо резистор що йде до землі (підтягувальний резистор до шини 3.3V (~45 кОм) за допомогою
-         * rtc_gpio_pullup_en і вимикаємо другий черзе rtc_gpio_pulldown_dis
+         * rtc_gpio_pullup_en і вимикаємо другий через rtc_gpio_pulldown_dis
          */
         rtc_gpio_init(PIN_BUTTON);
         rtc_gpio_set_direction(PIN_BUTTON, RTC_GPIO_MODE_INPUT_ONLY);
@@ -87,7 +89,7 @@ namespace {
         /**
          * 1ULL << PIN_BUTTON
          * Функція esp_sleep_enable_ext1_wakeup(pin_mask, ...) вміє стежити одразу за кількома кнопками одночасно
-         * (наприклад, розбудити плату і від кнопки на GPIO2, і від геркона на GPIO3), тому замість номера одного піна
+         * (наприклад, розбудити плату і від кнопки на GPIO2, і від чогось на GPIO3), тому замість номера одного піна
          * вона приймає 64-бітну карту (бітову маску), де кожен біт по черзі відповідає за свій пін (біт 0 = GPIO0,
          * біт 1 = GPIO1, біт 2 = GPIO2 і так далі)
          * 1ULL << PIN_BUTTON Формує 64-бітну бітову маску пінів для контролера пробудження (для GPIO2 встановлюється
@@ -189,9 +191,22 @@ extern "C" void app_main(void) {
         sensor.set_address(0x45);
     }
 
+    hal::BatteryMonitor battery(ADC_CHANNEL_1, 2.0f);
+    ESP_ERROR_CHECK(battery.init());
+
     // 4. передаємо назву мережі на пароль до wifi
     network::WifiManager wifi(config::WIFI_SSID, config::WIFI_PASS);
     network::TelemetryClient telemetry(config::TELEMETRY_URL);
+
+    // ВИМІРЮВАТИ ЛИШЕ КОЛИ АКУМУЛЯТОР ПІДКЛЮЧЕНИЙ, ІНАКШЕ ТУТ БУДЕ ПРОСТО СМІТТЯ (для налагодження по компу показу 100%)
+    float vbat = battery.read_voltage();
+    int battery_charge_percent = hal::BatteryMonitor::voltage_to_percent(vbat);
+    ESP_LOGI(TAG, "[ACTIVE] accumulator=%.2f", battery_charge_percent);
+
+    if (!wifi.is_connected()) {
+        const uint32_t wifi_timeout_ms = s_eco_mode ? 8000 : 1000;
+        wifi.connect(wifi_timeout_ms);
+    }
 
     // =========================================================================
     // РЕЖИМ 1: ЕКОНОМНИЙ (1 замір -> 1 запит на сервер -> безумовний сон)
@@ -200,8 +215,13 @@ extern "C" void app_main(void) {
         drivers::Sht30Reading reading{};
         if (sensor.read(reading) == ESP_OK) {
             ESP_LOGI(TAG, "[ECO] T = %.2f C | H = %.2f %%", reading.temperature_c, reading.humidity_pct);
-            if (wifi.connect()) {
-                telemetry.send(reading);
+            if (wifi.is_connected()) {
+                network::send_data_model send_data {
+                    .temperature = reading.temperature_c,
+                    .humidity = reading.humidity_pct,
+                    .battery_charge = battery_charge_percent,
+                };
+                telemetry.send(send_data);
             } else {
                 ESP_LOGW(TAG, "[ECO] WiFi connect failed");
             }
@@ -228,9 +248,6 @@ extern "C" void app_main(void) {
     }
     button.consume_press();
 
-    if (!wifi.is_connected() && !wifi.connect()) {
-        display.render_error("WiFi Failed!");
-    }
 
     drivers::Sht30Reading reading{};
     while (true) {
@@ -244,10 +261,29 @@ extern "C" void app_main(void) {
         esp_err_t err = sensor.read(reading);
         if (err == ESP_OK) {
             ESP_LOGI(TAG, "[ACTIVE] T = %.2f C | H = %.2f %%", reading.temperature_c, reading.humidity_pct);
-            display.render_telemetry(reading);
+            ui::render_data render_info {
+                .temperature = reading.temperature_c,
+                .humidity = reading.humidity_pct,
+                .battery_charge = battery_charge_percent,
+                .wifi_connected=wifi.is_connected()
+            };
+            display.render_telemetry(render_info);
+
+            if (!wifi.is_connected()) {
+                wifi.reconnect();
+            }
 
             if (wifi.is_connected()) {
-                telemetry.send(reading);
+                network::send_data_model send_data {
+                    .temperature = reading.temperature_c,
+                    .humidity = reading.humidity_pct,
+                    .battery_charge = battery_charge_percent,
+                };
+                // telemetry.send(send_data);
+                int64_t t0 = esp_timer_get_time();
+                telemetry.send(send_data);
+                int64_t t1 = esp_timer_get_time();
+                ESP_LOGI(TAG, "telemetry.send took %lld ms", (t1 - t0) / 1000);
             }
         } else {
             ESP_LOGW(TAG, "[ACTIVE] Sensor read error: %s", esp_err_to_name(err));

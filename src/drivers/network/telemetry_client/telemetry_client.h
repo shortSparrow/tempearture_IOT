@@ -1,22 +1,26 @@
-#ifndef TEST_TELEMETRY_CLIENT_H
-#define TEST_TELEMETRY_CLIENT_H
+#pragma once
 
 #include <string>
-#include "drivers/sht30/sht30.h"
+#include "esp_http_client.h"
 
 namespace network {
+
+    struct send_data_model {
+        float temperature;
+        float humidity;
+        int battery_charge;
+    };
 
     class TelemetryClient {
     public:
         explicit TelemetryClient(std::string endpoint_url);
+        ~TelemetryClient();
 
-        // Відправляє POST із JSON і повертає true, якщо сервер відповів HTTP 200..299
-        bool send(const drivers::Sht30Reading& data);
+        bool send(const send_data_model& data) const;
 
     private:
         std::string url_;
+        mutable esp_http_client_handle_t client_ = nullptr;
     };
 
 } // namespace network
-
-#endif // TEST_TELEMETRY_CLIENT_H

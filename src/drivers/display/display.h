@@ -9,20 +9,27 @@
 
 namespace ui {
 
+    struct render_data {
+        float temperature;
+        float humidity;
+        int battery_charge;
+        bool wifi_connected;
+    };
+
     class Display {
     public:
         explicit Display(i2c_port_t port, uint8_t addr = SSD1306_I2C_ADDRESS);
 
         bool init();
-        void render_telemetry(const drivers::Sht30Reading& data);
+        void render_telemetry(const render_data& data);
         void render_error(const char* message);
 
         void set_enabled(bool enabled);
         void toggle() { set_enabled(!enabled_); }
         bool is_enabled() const { return enabled_; }
+        void draw_signal_icon(bool connected, uint8_t x = 2, uint8_t y = 2);
 
     private:
-        void draw_header();
         void send_command(uint8_t cmd);
 
         bool enabled_ = true;

@@ -11,5 +11,6 @@ idf_component_register(
         "drivers/network/wifi_manager/wifi_manager.cpp"
         "drivers/network/telemetry_client/telemetry_client.cpp"
         "drivers/input/button.cpp"
+        "drivers/battery/battery.cpp"
         INCLUDE_DIRS "."
 )
